@@ -2,19 +2,28 @@
 <header><img src="logo.png" alt="مدارس الأندلس" onerror="this.style.display='none'"><h1>صفحة اللجنة</h1><p>استقبال طلبات انصراف الطالبات</p></header>
 <main><section id="login"><div class="card"><h2>دخول اللجنة</h2><label><b>اختر لجنتك:</b></label><select id="csel"></select><button class="btn" onclick="enter()">دخول</button><p id="msg"></p></div></section>
 <section id="board" class="hidden"><div class="grid"><div class="stat"><b id="waiting">0</b><span>بانتظار الانصراف</span></div><div class="stat"><b id="dismissed">0</b><span>تم انصرافهن اليوم</span></div><div class="stat"><b id="total">0</b><span>إجمالي طلبات اليوم</span></div></div>
-<div class="card"><h2 id="title">طلبات واردة الآن 🔔</h2><div id="reqs"></div><button class="btn" id="soundBtn" onclick="toggleSound()">الصوت: يعمل 🔊</button> <button class="btn" onclick="logout()">خروج</button><p class="note">عند وصول طلب استلام جديد يُنطق اسم الطالبة بصوت عالٍ. قد يحتاج المتصفح لمسة أو نقرة واحدة على الشاشة أولًا لتفعيل الصوت.</p></div></section></main>
+<div class="card"><h2 id="title">طلبات واردة الآن 🔔</h2><div id="reqs"></div><button class="btn green" id="enableSoundBtn" onclick="enableSound()">تفعيل الصوت 🔊</button> <button class="btn" id="soundBtn" onclick="toggleSound()">الصوت: يعمل 🔊</button> <button class="btn" onclick="logout()">خروج</button><p class="note" id="soundStatus">اضغط «تفعيل الصوت» مرة واحدة بعد فتح الصفحة، وستسمع «تم تفعيل الصوت» للتأكد. بعدها يُنطق اسم الطالبة عند وصول كل طلب استلام جديد.</p></div></section></main>
 <footer>مدارس الأندلس الأهلية — صفحة خاصة باللجان</footer><script>const sb=supabase.createClient('https://tbvvzfzqhdqjbdjzzpfl.supabase.co','sb_publishable_cE0jw2DmAUcR23_DrydPSg_1GY6ujax');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const time=t=>new Date(t).toLocaleTimeString('ar-SA',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Riyadh'});
 const riyadhDay=t=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(t));
 const isTodayRiyadh=t=>!!t&&riyadhDay(t)===riyadhDay(Date.now());
-let cid=sessionStorage.getItem('exam-cid'),poll,soundOn=true,seenIds=null;
-function toggleSound(){soundOn=!soundOn;document.getElementById('soundBtn').textContent=soundOn?'الصوت: يعمل 🔊':'الصوت: متوقف 🔇';if(!soundOn&&window.speechSynthesis)speechSynthesis.cancel();if(soundOn&&window.speechSynthesis)speechSynthesis.resume()}
-document.addEventListener('click',()=>{if(window.speechSynthesis)speechSynthesis.resume()},{once:true});
-function speakName(name){if(!soundOn||!window.speechSynthesis)return;const u=new SpeechSynthesisUtterance('طلب استلام: '+name);u.lang='ar-SA';u.rate=.95;const v=speechSynthesis.getVoices().find(v=>v.lang&&v.lang.toLowerCase().startsWith('ar'));if(v)u.voice=v;speechSynthesis.resume();speechSynthesis.speak(u)}
-if(window.speechSynthesis)speechSynthesis.getVoices();
+let cid=sessionStorage.getItem('exam-cid'),poll,soundOn=true,soundReady=false,seenIds=null;
+let audioCtx=null,arabicVoice=null,speakQueue=[],speaking=false,resumeTimer=null;
+function pickVoice(){if(!window.speechSynthesis)return null;const vs=speechSynthesis.getVoices()||[];arabicVoice=vs.find(v=>v.lang&&v.lang.toLowerCase().startsWith('ar'))||arabicVoice;return arabicVoice}
+if(window.speechSynthesis){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}
+function soundStatus(t){const el=document.getElementById('soundStatus');if(el)el.textContent=t}
+function primeAudio(){try{const AC=window.AudioContext||window.webkitAudioContext;if(AC){if(!audioCtx)audioCtx=new AC();if(audioCtx.state==='suspended')audioCtx.resume()}}catch(e){} if(window.speechSynthesis){pickVoice();speechSynthesis.resume()}}
+function beep(){return new Promise(done=>{try{primeAudio();if(!audioCtx)return done();const t0=audioCtx.currentTime;[0,.28].forEach(off=>{const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type='sine';o.frequency.value=880;g.gain.setValueAtTime(.0001,t0+off);g.gain.exponentialRampToValueAtTime(.35,t0+off+.03);g.gain.exponentialRampToValueAtTime(.0001,t0+off+.22);o.connect(g).connect(audioCtx.destination);o.start(t0+off);o.stop(t0+off+.25)});setTimeout(done,620)}catch(e){done()}})}
+function enableSound(){soundOn=true;soundReady=true;primeAudio();document.getElementById('soundBtn').textContent='الصوت: يعمل 🔊';const b=document.getElementById('enableSoundBtn');if(b){b.textContent='الصوت مفعّل ✓';b.classList.remove('green')}soundStatus('الصوت مفعّل. عند وصول طلب استلام جديد ستسمع تنبيهًا ثم اسم الطالبة.');enqueueSpeak('تم تفعيل الصوت',true)}
+function toggleSound(){soundOn=!soundOn;document.getElementById('soundBtn').textContent=soundOn?'الصوت: يعمل 🔊':'الصوت: متوقف 🔇';if(!soundOn){speakQueue=[];speaking=false;clearInterval(resumeTimer);if(window.speechSynthesis)speechSynthesis.cancel();soundStatus('الصوت متوقف. اضغط «الصوت: متوقف» أو «تفعيل الصوت» لتشغيله.')}else enableSound()}
+function enqueueSpeak(text,front){if(!soundOn)return;if(front)speakQueue.unshift(text);else speakQueue.push(text);processQueue()}
+async function processQueue(){if(speaking||!soundOn||!soundReady)return;const text=speakQueue.shift();if(!text)return;speaking=true;await beep();await speakOnce(text);speaking=false;processQueue()}
+function speakOnce(text){return new Promise(done=>{if(!window.speechSynthesis)return done();let finished=false;const finish=()=>{if(finished)return;finished=true;clearInterval(resumeTimer);done()};try{const u=new SpeechSynthesisUtterance(text);u.lang='ar-SA';u.rate=.9;u.volume=1;u.pitch=1;const v=pickVoice();if(v)u.voice=v;u.onend=finish;u.onerror=finish;speechSynthesis.resume();speechSynthesis.speak(u);resumeTimer=setInterval(()=>{try{speechSynthesis.resume()}catch(e){}},4000);setTimeout(finish,Math.max(4000,text.length*220))}catch(e){finish()}})}
+function speakName(name){if(!soundOn)return;enqueueSpeak('طلب استلام: '+name);if(!soundReady){const b=document.getElementById('enableSoundBtn');if(b)b.focus();soundStatus('وصل طلب جديد والصوت غير مفعّل بعد — اضغط «تفعيل الصوت» وستسمع النداء.')}}
+document.addEventListener('click',primeAudio);
 (async()=>{const {data}=await sb.rpc('exam_public_committees');document.getElementById('csel').innerHTML=(data||[]).map(c=>`<option value="${c.id}">${esc(c.name)} — ${esc(c.location)}</option>`).join('');if(cid){document.getElementById('csel').value=cid;enter(true)}})();
-async function enter(auto){cid=document.getElementById('csel').value;const ok=await load();if(!ok)return;
+async function enter(auto){if(!auto)primeAudio();cid=document.getElementById('csel').value;const ok=await load();if(!ok)return;
 sessionStorage.setItem('exam-cid',cid);document.getElementById('login').classList.add('hidden');document.getElementById('board').classList.remove('hidden');
 document.getElementById('title').textContent='طلبات '+document.getElementById('csel').selectedOptions[0].textContent+' 🔔';
 clearInterval(poll);poll=setInterval(load,3000);
