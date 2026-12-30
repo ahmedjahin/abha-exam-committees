@@ -2,11 +2,15 @@
 <header><img src="logo.png" alt="مدارس الأندلس" onerror="this.style.display='none'"><h1>صفحة اللجنة</h1><p>استقبال طلبات انصراف الطالبات</p></header>
 <main><section id="login"><div class="card"><h2>دخول اللجنة</h2><label><b>اختر لجنتك:</b></label><select id="csel"></select><button class="btn" onclick="enter()">دخول</button><p id="msg"></p></div></section>
 <section id="board" class="hidden"><div class="grid"><div class="stat"><b id="waiting">0</b><span>بانتظار الانصراف</span></div><div class="stat"><b id="dismissed">0</b><span>تم انصرافهن</span></div><div class="stat"><b id="total">0</b><span>إجمالي طلبات اليوم</span></div></div>
-<div class="card"><h2 id="title">طلبات واردة الآن 🔔</h2><div id="reqs"></div><button class="btn" onclick="logout()">خروج</button></div></section></main>
+<div class="card"><h2 id="title">طلبات واردة الآن 🔔</h2><div id="reqs"></div><button class="btn" id="soundBtn" onclick="toggleSound()">الصوت: يعمل 🔊</button> <button class="btn" onclick="logout()">خروج</button><p class="note">عند وصول طلب استلام جديد يُنطق اسم الطالبة بصوت عالٍ. قد يحتاج المتصفح لمسة أو نقرة واحدة على الشاشة أولًا لتفعيل الصوت.</p></div></section></main>
 <footer>مدارس الأندلس الأهلية — صفحة خاصة باللجان</footer><script>const sb=supabase.createClient('https://tbvvzfzqhdqjbdjzzpfl.supabase.co','sb_publishable_cE0jw2DmAUcR23_DrydPSg_1GY6ujax');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const time=t=>new Date(t).toLocaleTimeString('ar-SA',{hour:'2-digit',minute:'2-digit'});
-let cid=sessionStorage.getItem('exam-cid'),poll;
+let cid=sessionStorage.getItem('exam-cid'),poll,soundOn=true,seenIds=null;
+function toggleSound(){soundOn=!soundOn;document.getElementById('soundBtn').textContent=soundOn?'الصوت: يعمل 🔊':'الصوت: متوقف 🔇';if(!soundOn&&window.speechSynthesis)speechSynthesis.cancel();if(soundOn&&window.speechSynthesis)speechSynthesis.resume()}
+document.addEventListener('click',()=>{if(window.speechSynthesis)speechSynthesis.resume()},{once:true});
+function speakName(name){if(!soundOn||!window.speechSynthesis)return;const u=new SpeechSynthesisUtterance('طلب استلام: '+name);u.lang='ar-SA';u.rate=.95;const v=speechSynthesis.getVoices().find(v=>v.lang&&v.lang.toLowerCase().startsWith('ar'));if(v)u.voice=v;speechSynthesis.resume();speechSynthesis.speak(u)}
+if(window.speechSynthesis)speechSynthesis.getVoices();
 (async()=>{const {data}=await sb.rpc('exam_public_committees');document.getElementById('csel').innerHTML=(data||[]).map(c=>`<option value="${c.id}">${esc(c.name)} — ${esc(c.location)}</option>`).join('');if(cid){document.getElementById('csel').value=cid;enter(true)}})();
 async function enter(auto){cid=document.getElementById('csel').value;const ok=await load();if(!ok)return;
 sessionStorage.setItem('exam-cid',cid);document.getElementById('login').classList.add('hidden');document.getElementById('board').classList.remove('hidden');
@@ -15,6 +19,7 @@ clearInterval(poll);poll=setInterval(load,3000);
 sb.channel('exam-requests-'+cid).on('postgres_changes',{event:'*',schema:'public',table:'exam_pickup_requests',filter:'committee_id=eq.'+cid},load).subscribe()}
 async function load(){const {data,error}=await sb.rpc('exam_committee_requests',{p_committee_id:cid,p_code:''});
 if(error){document.getElementById('msg').innerHTML='<span class="note err">تعذر تحميل الطلبات.</span>';sessionStorage.clear();return false}
+if(seenIds===null){seenIds=new Set(data.map(x=>x.id))}else{data.filter(x=>x.status==='waiting'&&!seenIds.has(x.id)).forEach(x=>speakName(x.student_name));data.forEach(x=>seenIds.add(x.id))}
 document.getElementById('waiting').textContent=data.filter(x=>x.status==='waiting').length;
 document.getElementById('dismissed').textContent=data.filter(x=>x.status==='dismissed').length;
 document.getElementById('total').textContent=data.length;
