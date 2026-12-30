@@ -9,7 +9,9 @@
 <div class="card"><h2>طلبات اليوم</h2><div id="reqs"></div><button class="btn" onclick="loadAll()">تحديث</button> <button class="btn red" onclick="sb.auth.signOut().then(()=>location.reload())">خروج</button></div>
 </section></main><footer>مدارس الأندلس الأهلية</footer><script>const sb=supabase.createClient('https://tbvvzfzqhdqjbdjzzpfl.supabase.co','sb_publishable_cE0jw2DmAUcR23_DrydPSg_1GY6ujax');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const time=t=>new Date(t).toLocaleTimeString('ar-SA',{hour:'2-digit',minute:'2-digit'});
+const time=t=>new Date(t).toLocaleTimeString('ar-SA',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Riyadh'});
+const riyadhDay=t=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(t));
+const isTodayRiyadh=t=>!!t&&riyadhDay(t)===riyadhDay(Date.now());
 async function login(){const {error}=await sb.auth.signInWithPassword({email:document.getElementById('email').value.trim(),password:document.getElementById('pass').value});
 if(error){document.getElementById('msg').innerHTML='<span class="note err">بيانات الدخول غير صحيحة.</span>';return}show()}
 async function show(){const {data:{user}}=await sb.auth.getUser();if(!user||user.email!=='ajahin@as.edu.sa')return;
@@ -27,8 +29,11 @@ if(error){bad++;continue}byName[cname]=data}
 const {error}=await sb.from('exam_students').upsert({name,seat_number:seat,grade,committee_id:byName[cname].id},{onConflict:'seat_number'});
 error?bad++:ok++}
 out.innerHTML=`<span class="note ok">تم استيراد ${ok} طالبة${bad?'، وتخطي '+bad+' صف ناقص':''}.</span>`;loadAll()}
-async function loadAll(){const [{data:c},{data:r}]=await Promise.all([sb.from('exam_committees').select('*').order('name'),
-sb.from('exam_pickup_requests').select('*,exam_students(name,seat_number),exam_committees(name)').gte('requested_at',new Date().toISOString().slice(0,10)).order('requested_at',{ascending:false})]);
+async function loadAll(){const since=new Date(Date.now()-48*3600*1000).toISOString();
+const [{data:c},{data:all}]=await Promise.all([sb.from('exam_committees').select('*').order('name'),
+sb.from('exam_pickup_requests').select('*,exam_students(name,seat_number),exam_committees(name)').gte('requested_at',since).order('requested_at',{ascending:false})]);
+// الطلبات يوم بيوم: اليوم الحالي فقط بتوقيت الرياض
+const r=(all||[]).filter(x=>isTodayRiyadh(x.requested_at||x.created_at));
 document.getElementById('comms').innerHTML=c?.length?'<table><tr><th>اللجنة</th><th>المقر</th></tr>'+c.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.location)} ${esc(x.floor)}</td></tr>`).join('')+'</table>':'<p class="note">لا لجان بعد، استورد الملف.</p>';
 document.getElementById('reqs').innerHTML=r?.length?r.map(x=>`<div class="req ${x.status==='dismissed'?'done':''}"><div><b>${esc(x.exam_students?.name)}</b><small>${esc(x.exam_committees?.name)} · جلوس ${esc(x.exam_students?.seat_number)} · ${time(x.requested_at)}</small></div><span class="pill">${x.status==='waiting'?'بانتظار الانصراف':'انصرفت ✓'}</span></div>`).join(''):'<p class="note">لا طلبات اليوم.</p>'}
 async function saveSchedule(){const lines=document.getElementById('sched').value.split('\n').map(x=>x.trim()).filter(Boolean);
