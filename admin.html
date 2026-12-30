@@ -3,7 +3,7 @@
 <header><img src="logo.png" alt="مدارس الأندلس" onerror="this.style.display='none'"><h1>إدارة لجان الاختبارات</h1><p>خاص بالأدمن</p></header><main>
 <section id="login"><div class="card"><h2>تسجيل دخول الأدمن</h2><input id="email" value="ajahin@as.edu.sa"><input id="pass" type="password" placeholder="كلمة المرور"><button class="btn" onclick="login()">دخول</button><p id="msg"></p></div></section>
 <section id="panel" class="hidden">
-<div class="card"><h2>استيراد الطالبات واللجان (Excel / CSV)</h2><p>الأعمدة: الاسم، رقم الجلوس، الصف، اللجنة، المقر، الدور. تُنشأ اللجان غير الموجودة تلقائيًا بكود دخول عشوائي.</p><input type="file" id="file" accept=".xlsx,.xls,.csv"><button class="btn green" onclick="importFile()">استيراد</button><p id="imp"></p></div>
+<div class="card"><h2>استيراد الطالبات واللجان (Excel / CSV)</h2><p>الأعمدة: الاسم، رقم الجلوس، الصف، اللجنة، المقر، الدور. تُنشأ اللجان غير الموجودة تلقائيًا.</p><input type="file" id="file" accept=".xlsx,.xls,.csv"><button class="btn green" onclick="importFile()">استيراد</button><p id="imp"></p></div>
 <div class="card"><h2>اللجان وأكواد الدخول</h2><div id="comms"></div></div>
 <div class="card"><h2>جدول الاختبارات</h2><p>سطر لكل مادة: الصف، اليوم، المادة</p><textarea id="sched" rows="8" placeholder="أول متوسط، الخميس ٢٢-٧، رياضيات"></textarea><button class="btn" onclick="saveSchedule()">حفظ الجدول</button><p id="smsg"></p></div>
 <div class="card"><h2>طلبات اليوم</h2><div id="reqs"></div><button class="btn" onclick="loadAll()">تحديث</button> <button class="btn red" onclick="sb.auth.signOut().then(()=>location.reload())">خروج</button></div>
@@ -21,17 +21,16 @@ let {data:comms}=await sb.from('exam_committees').select('*');const byName={};(c
 for(const r of rows){const name=pick(r,['الاسم','اسم الطالبة','name']),seat=pick(r,['رقم الجلوس','الجلوس','seat','seat_number']),
 grade=pick(r,['الصف','grade']),cname=pick(r,['اللجنة','committee']),loc=pick(r,['المقر','location']),floor=pick(r,['الدور','floor']);
 if(!name||!seat||!cname){bad++;continue}
-if(!byName[cname]){const code=String(Math.floor(1000+Math.random()*9000));
-const {data,error}=await sb.from('exam_committees').insert({name:cname,location:loc,floor,access_code:code}).select().single();
+if(!byName[cname]){const ac=String(Math.floor(1000+Math.random()*9000));
+const {data,error}=await sb.from('exam_committees').insert({name:cname,location:loc,floor,access_code:ac}).select().single();
 if(error){bad++;continue}byName[cname]=data}
 const {error}=await sb.from('exam_students').upsert({name,seat_number:seat,grade,committee_id:byName[cname].id},{onConflict:'seat_number'});
 error?bad++:ok++}
 out.innerHTML=`<span class="note ok">تم استيراد ${ok} طالبة${bad?'، وتخطي '+bad+' صف ناقص':''}.</span>`;loadAll()}
 async function loadAll(){const [{data:c},{data:r}]=await Promise.all([sb.from('exam_committees').select('*').order('name'),
 sb.from('exam_pickup_requests').select('*,exam_students(name,seat_number),exam_committees(name)').gte('requested_at',new Date().toISOString().slice(0,10)).order('requested_at',{ascending:false})]);
-document.getElementById('comms').innerHTML=c?.length?'<table><tr><th>اللجنة</th><th>المقر</th><th>كود الدخول</th><th></th></tr>'+c.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.location)} ${esc(x.floor)}</td><td><b>${esc(x.access_code)}</b></td><td><button class="btn" onclick="newCode('${x.id}')">كود جديد</button></td></tr>`).join('')+'</table>':'<p class="note">لا لجان بعد، استورد الملف.</p>';
+document.getElementById('comms').innerHTML=c?.length?'<table><tr><th>اللجنة</th><th>المقر</th></tr>'+c.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.location)} ${esc(x.floor)}</td></tr>`).join('')+'</table>':'<p class="note">لا لجان بعد، استورد الملف.</p>';
 document.getElementById('reqs').innerHTML=r?.length?r.map(x=>`<div class="req ${x.status==='dismissed'?'done':''}"><div><b>${esc(x.exam_students?.name)}</b><small>${esc(x.exam_committees?.name)} · جلوس ${esc(x.exam_students?.seat_number)} · ${time(x.requested_at)}</small></div><span class="pill">${x.status==='waiting'?'بانتظار الانصراف':'انصرفت ✓'}</span></div>`).join(''):'<p class="note">لا طلبات اليوم.</p>'}
-async function newCode(id){await sb.from('exam_committees').update({access_code:String(Math.floor(1000+Math.random()*9000))}).eq('id',id);loadAll()}
 async function saveSchedule(){const lines=document.getElementById('sched').value.split('\n').map(x=>x.trim()).filter(Boolean);
 const rows=lines.map((l,i)=>{const [grade,exam_day,subject]=l.split(/[,،]/).map(x=>x?.trim());return{grade,exam_day,subject,sort_order:i}}).filter(x=>x.grade&&x.exam_day&&x.subject);
 await sb.from('exam_schedule').delete().neq('grade','');const {error}=await sb.from('exam_schedule').insert(rows);
